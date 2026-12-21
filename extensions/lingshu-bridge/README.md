@@ -7,7 +7,7 @@
 1. **为什么不用 MCP？**
    以 TauriTavern 为例，宿主内置的 MCP 仅是 **MCP Client**（用于让 AI 模型调用外部 Streamable HTTP MCP Server 的工具），不支持向外部程序推送聊天事件、楼层变化或 `pre_hook` 生命周期。
 2. **复用 LingShu 已有通道，无需修改宿主或写 Rust 插件**
-   - LingShu 后端本身已提供 `GET /bridge.js` 前端桥接脚本，且 `LocalCORSMiddleware` 已放行 `http://tauri.localhost`、`https://tauri.localhost`、`tauri://localhost` 并返回 `Access-Control-Allow-Private-Network: true`。
+   - LingShu 后端本身已提供 `GET /bridge.js` 前端桥接脚本，且 `CORSMiddleware` / `PathNormalizeAndAuthMiddleware` 已放行 `http://tauri.localhost`、`https://tauri.localhost`、`tauri://localhost` 并返回 `Access-Control-Allow-Private-Network: true`。
    - 本扩展在等待宿主与 `SillyTavern.getContext().eventSource` 就绪后，先探测 `<backend>/api/ui_prefs/style`，确认后端在线后动态注入 `<backend>/bridge.js`，始终使用当前运行中的 LingShu 版本。
 3. **两条独立链路**
    - **同步与界面链路**：由本扩展加载的 `/bridge.js` 负责监听酒馆前端事件并向 LingShu 同步 `chat_snapshots`、提供悬浮控制面板与各模块 UI。
@@ -33,4 +33,5 @@
 
 ## 注意事项
 
-- 模型服务商对于 **502**（Bad Gateway，即网关错误：上游模型服务未及时响应、超时或中途断开连接）的要求各不相同，网关代理模式下，`thinking` 类模型容易导致 502 触发概率增多。如遇此类情况，优先考虑 API 直连。
+- 若在桥接脚本已加载后修改后端地址，点击「保存并重连」会保存新地址并提示刷新页面后生效。
+- 上游模型服务返回 **502**（Bad Gateway：上游未及时响应、超时或中途断开连接）时，部分 `thinking` 类模型耗时较长容易触发超时。建议先排查上游服务稳定性、适当提高超时或更换线路；仅在排障对比时临时切换为 API 直连（直连会绕过灵枢网关及全部模块功能）。

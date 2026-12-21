@@ -94,6 +94,25 @@ function injectBridgeScript(baseUrl) {
   });
 }
 
+function isLoopbackUrl(raw) {
+  try {
+    const u = new URL(raw);
+    return ['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname);
+  } catch {
+    return false;
+  }
+}
+
+async function discoverLocalBackend(excludeBase) {
+  for (const port of [8787, 8788, 8789, 8790, 8791, 8792, 8793, 8794, 8795]) {
+    const candidate = `http://127.0.0.1:${port}`;
+    if (candidate === excludeBase) continue;
+    const probe = await probeBackend(candidate);
+    if (probe.ok) return { url: candidate, probe };
+  }
+  return null;
+}
+
 function updatePanelUI() {
   const statusEl = document.getElementById(`${EXT_ID}-status`);
   const gwEl = document.getElementById(`${EXT_ID}-gateway`);
@@ -106,6 +125,7 @@ function updatePanelUI() {
     idle: '等待检查',
     checking: '正在探测 LingShu 后端…',
     connected: '已连接并加载 bridge.js',
+    restart_needed: '后端地址已保存，请刷新页面生效',
     unreachable: `未检测到后端（${lastError || '请确认 LingShu 已启动'}）`,
     error: `加载失败（${lastError}）`,
   };
@@ -115,12 +135,21 @@ function updatePanelUI() {
 
 async function connectAndLoad({ force = false } = {}) {
   if (bridgeLoaded && !force) return;
-  const baseUrl = getBackendUrl();
+  let baseUrl = getBackendUrl();
   lastStatus = 'checking';
   lastError = '';
   updatePanelUI();
 
-  const probe = await probeBackend(baseUrl);
+  let probe = await probeBackend(baseUrl);
+  if (!probe.ok && isLoopbackUrl(baseUrl)) {
+    const found = await discoverLocalBackend(baseUrl);
+    if (found) {
+      baseUrl = setBackendUrl(found.url);
+      probe = found.probe;
+      const input = document.getElementById(`${EXT_ID}-url-input`);
+      if (input) input.value = baseUrl;
+    }
+  }
   if (!probe.ok) {
     lastStatus = 'unreachable';
     lastError = probe.error;
@@ -179,6 +208,13 @@ function mountSettingsPanel() {
   document.getElementById(`${EXT_ID}-reconnect`)?.addEventListener('click', () => {
     const saved = setBackendUrl(input?.value || DEFAULT_BACKEND_URL);
     if (input) input.value = saved;
+    if (window.__lingshuBridgeActive === true) {
+      lastStatus = 'restart_needed';
+      lastError = '';
+      updatePanelUI();
+      if (typeof toastr !== 'undefined') toastr.info('后端地址已保存，请刷新页面生效');
+      return;
+    }
     bridgeLoaded = false;
     void connectAndLoad({ force: true });
   });

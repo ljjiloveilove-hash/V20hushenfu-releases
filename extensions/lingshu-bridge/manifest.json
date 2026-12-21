@@ -1,0 +1,12 @@
+{
+  "manifest_version": 1,
+  "id": "lingshu-bridge",
+  "display_name": "LingShu Bridge (灵枢桥接)",
+  "version": "1.0.0",
+  "description": "在 TauriTavern 等无法通过监听酒馆进程注入脚本的客户端中，通过本地 HTTP 网关动态加载 LingShu 的 /bridge.js 前端桥接脚本，无需修改宿主。",
+  "author": "GhostXia",
+  "auto_update": false,
+  "loading_order": 50,
+  "requires": [],
+  "js": "index.js"
+}

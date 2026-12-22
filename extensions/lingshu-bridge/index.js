@@ -3,6 +3,7 @@
 
 const EXT_ID = 'lingshu-bridge';
 const BACKEND_URL_KEY = 'lingshu_backend_url';
+const TOKEN_KEY = 'lingshu_access_token';
 const DEFAULT_BACKEND_URL = 'http://127.0.0.1:8787';
 const SCRIPT_TAG_ID = 'lingshu-bridge-loader-script';
 
@@ -39,6 +40,23 @@ function setBackendUrl(raw) {
   return norm;
 }
 
+function getAccessToken() {
+  try {
+    return String(localStorage.getItem(TOKEN_KEY) || '').trim();
+  } catch {
+    return '';
+  }
+}
+
+function setAccessToken(raw) {
+  const token = String(raw || '').trim();
+  try {
+    if (token) localStorage.setItem(TOKEN_KEY, token);
+    else localStorage.removeItem(TOKEN_KEY);
+  } catch {}
+  return token;
+}
+
 function getContextSafe() {
   try {
     return (typeof SillyTavern !== 'undefined' && SillyTavern.getContext?.()) || null;
@@ -61,11 +79,14 @@ async function waitForHostAndContext() {
 async function probeBackend(baseUrl) {
   const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
   const timer = ctrl ? setTimeout(() => ctrl.abort(), 2000) : null;
+  const token = getAccessToken();
   try {
     const res = await fetch(`${baseUrl}/api/ui_prefs/style?t=${Date.now()}`, {
       cache: 'no-store',
+      ...(token ? { headers: { 'X-Lingshu-Token': token } } : {}),
       ...(ctrl ? { signal: ctrl.signal } : {}),
     });
+    if (res.status === 401) return { ok: true, authRequired: true };
     if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
     const data = await res.json().catch(() => null);
     if (data && (data.style === 'original' || data.style === 'mechanical')) {
@@ -73,7 +94,11 @@ async function probeBackend(baseUrl) {
     }
     return { ok: true };
   } catch (err) {
-    return { ok: false, error: err?.name === 'AbortError' ? '连接超时' : (err?.message || '无法连接') };
+    let msg = err?.name === 'AbortError' ? '连接超时' : (err?.message || '无法连接');
+    if (!isLoopbackUrl(baseUrl) && baseUrl.startsWith('http://')) {
+      msg += '；安卓正式版 TT 限制非本机明文 HTTP，本机请用 http://127.0.0.1:8787，跨设备请改用 https:// 反代';
+    }
+    return { ok: false, error: msg };
   } finally {
     if (timer) clearTimeout(timer);
   }
@@ -176,6 +201,7 @@ function mountSettingsPanel() {
   if (!container || document.getElementById(`${EXT_ID}-panel`)) return;
 
   const baseUrl = getBackendUrl();
+  const savedToken = getAccessToken();
   const wrapper = document.createElement('div');
   wrapper.id = `${EXT_ID}-panel`;
   wrapper.className = 'inline-drawer';
@@ -192,6 +218,10 @@ function mountSettingsPanel() {
         <span>LingShu 后端地址（不含 /v1）</span>
         <input id="${EXT_ID}-url-input" type="text" class="text_pole" value="${baseUrl.replace(/"/g, '&quot;')}" placeholder="${DEFAULT_BACKEND_URL}" />
       </label>
+      <label style="font-size:12px;display:flex;flex-direction:column;gap:4px;">
+        <span>访问口令（可选，跨设备反代时填写）</span>
+        <input id="${EXT_ID}-token-input" type="password" class="text_pole" value="${savedToken.replace(/"/g, '&quot;')}" placeholder="本机连接可留空" autocomplete="off" />
+      </label>
       <div style="font-size:12px;opacity:0.85;">
         API 网关地址：<code id="${EXT_ID}-gateway">${baseUrl}/v1</code>
       </div>
@@ -205,9 +235,11 @@ function mountSettingsPanel() {
   container.appendChild(wrapper);
 
   const input = document.getElementById(`${EXT_ID}-url-input`);
+  const tokenInput = document.getElementById(`${EXT_ID}-token-input`);
   document.getElementById(`${EXT_ID}-reconnect`)?.addEventListener('click', () => {
     const saved = setBackendUrl(input?.value || DEFAULT_BACKEND_URL);
     if (input) input.value = saved;
+    if (tokenInput) setAccessToken(tokenInput.value);
     if (window.__lingshuBridgeActive === true) {
       lastStatus = 'restart_needed';
       lastError = '';
